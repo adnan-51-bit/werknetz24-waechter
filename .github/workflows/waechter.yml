@@ -1,0 +1,82 @@
+name: waechter
+
+# Externer Wächter: nur öffentliche GET-Aufrufe ohne Anmeldung. Keine Secrets, kein Checkout, keine Actions.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      alarm_test:
+        description: "Absichtlich fehlschlagen (Test der Benachrichtigung)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: waechter
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Adressen prüfen
+        shell: bash
+        env:
+          ALARM_TEST: ${{ inputs.alarm_test }}
+        run: |
+          if [ "$ALARM_TEST" = "true" ]; then
+            echo "ALARM-TEST – kein echter Ausfall" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::ALARM-TEST – kein echter Ausfall"
+            exit 1
+          fi
+
+          fehler=0
+          {
+            echo "| Zeit (UTC) | Adresse | Soll | Ist | Ergebnis |"
+            echo "|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Aufruf: pruefe ADRESSE SOLL-CODE [SOLL-ENDADRESSE]
+          # Mit Endadresse wird zusätzlich den Weiterleitungen gefolgt: dort muss 200 kommen.
+          pruefe() {
+            local url="$1" soll="$2" ziel="${3:-}" versuch ist ende anzeige ergebnis
+            for versuch in 1 2; do
+              ist=$(curl -sS -o /dev/null --max-time 15 -w '%{http_code}' "$url") || ist="000"
+              anzeige="$ist"
+              ergebnis="FEHLER"
+              if [ "$ist" = "$soll" ]; then
+                if [ -z "$ziel" ]; then
+                  ergebnis="ok"
+                else
+                  ende=$(curl -sS -L --max-redirs 5 -o /dev/null --max-time 15 -w '%{http_code} %{url_effective}' "$url") || ende="000 -"
+                  anzeige="$ist, Ende $ende"
+                  if [ "$ende" = "200 $ziel" ]; then ergebnis="ok"; fi
+                fi
+              fi
+              if [ "$ergebnis" = "ok" ]; then break; fi
+              if [ "$versuch" = "1" ]; then sleep 20; fi
+            done
+
+            local sollanzeige="$soll"
+            if [ -n "$ziel" ]; then sollanzeige="$soll, Ende 200 $ziel"; fi
+            echo "| $(date -u +%Y-%m-%dT%H:%M:%SZ) | $url | $sollanzeige | $anzeige | $ergebnis |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$ergebnis  $url  Soll $sollanzeige  Ist $anzeige"
+            if [ "$ergebnis" != "ok" ]; then fehler=$((fehler + 1)); fi
+          }
+
+          pruefe "https://werknetz24.de/" 200
+          pruefe "https://werknetz24.de/admin-zentrale.html" 308 "https://werknetz24.de/admin-login"
+          pruefe "https://werknetz24.de/api/customers" 401
+          pruefe "https://werknetz24.de/api/stripe-webhook" 405
+          pruefe "https://werknetz24.de/api/inquiries" 401
+          pruefe "https://sichtbar-lokal.de/" 200
+          pruefe "https://sichtbar-lokal.de/impressum" 200
+
+          if [ "$fehler" -gt 0 ]; then
+            echo "::error::$fehler Adresse(n) liefern nicht den Soll-Stand"
+            exit 1
+          fi
