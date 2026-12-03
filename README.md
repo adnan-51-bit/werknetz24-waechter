@@ -24,7 +24,7 @@ Eine 200 bei `api/customers` oder `api/inquiries` oder eine Zentrale ohne Weiter
 
 ## Ablauf
 
-- Alle 15 Minuten (`*/15 * * * *`, UTC), zusätzlich von Hand startbar und bei jedem Pull Request auf `main` (normale Prüfung, ohne Alarm-Test).
+- Alle 15 Minuten, zu den Minuten 7/22/37/52 (`7,22,37,52 * * * *`, UTC), zusätzlich von Hand startbar und bei jedem Pull Request auf `main` (normale Prüfung, ohne Alarm-Test).
 - Der Workflow hat keine Rechte (`permissions: {}`), nutzt keine Secrets, keinen Checkout und keine Actions.
 - Je Adresse höchstens 15 Sekunden Wartezeit. Bei Abweichung ein zweiter Versuch nach 20 Sekunden.
 - Die Zusammenfassung des Laufs zeigt Zeit, Adresse, Soll, Ist und Ergebnis.
