@@ -1,6 +1,9 @@
 name: waechter
 
-# Externer Wächter: nur öffentliche GET-Aufrufe ohne Anmeldung. Keine Secrets, kein Checkout, keine Actions.
+# Externer Waechter als Dashboard-Check: oeffentliche GET-Aufrufe ohne Anmeldung, Zustand als status.json auf dem Zweig "status".
+# Meldungen nur ueber GitHub-Issues (nur neue kritische Fehler sofort, hoechstens ein Tagesbericht pro Tag).
+# Ein Lauf ist gruen, wenn der WAECHTER selbst gearbeitet hat. Ob die Systeme ok sind, steht in status.json, in der Zusammenfassung und in den Meldungen.
+# Pull Requests: Probelauf ohne Schreiben und ohne Meldung (faellt auf, sobald eine Pruefung abweicht).
 on:
   pull_request:
     branches: [main]
@@ -9,16 +12,19 @@ on:
   workflow_dispatch:
     inputs:
       alarm_test:
-        description: "Absichtlich fehlschlagen (Test der Benachrichtigung)"
+        description: "Meldeweg testen: legt eine Test-Meldung an und schliesst sie sofort"
         type: boolean
         default: false
 
-# Weder Checkout noch GitHub-API nötig.
-permissions: {}
+# contents: Zustandsdatei auf dem Zweig "status" schreiben. issues: Meldungen anlegen und schliessen. Sonst nichts.
+permissions:
+  contents: write
+  issues: write
 
-# Je Auslöser eigene Gruppe, damit ein PR-Lauf keinen geplanten Lauf verdrängt.
+# Schreibende Laeufe (Zeitplan, von Hand, externer Handstart) laufen nacheinander, damit sich zwei Laeufe nicht den Zustand ueberschreiben.
+# Pull-Request-Laeufe schreiben nichts und haben eine eigene Gruppe.
 concurrency:
-  group: waechter-${{ github.event_name }}
+  group: waechter-${{ github.event_name == 'pull_request' && 'probe' || 'schreibend' }}
   cancel-in-progress: false
 
 jobs:
@@ -26,64 +32,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Adressen prüfen
+      # Fester Stand (v7.0.1), kein schwebender Tag. Es werden nur die Skripte geholt, keine Anmeldedaten gespeichert.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            lib
+            scripts
+      - name: Adressen pruefen und Zustand schreiben
         shell: bash
         env:
-          # Alarm-Test nur beim Start von Hand (workflow_dispatch).
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           ALARM_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.alarm_test }}
-        run: |
-          if [ "$ALARM_TEST" = "true" ]; then
-            echo "ALARM-TEST – kein echter Ausfall" >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::ALARM-TEST – kein echter Ausfall"
-            exit 1
-          fi
-
-          fehler=0
-          {
-            echo "| Zeit (UTC) | Adresse | Soll | Ist | Ergebnis |"
-            echo "|---|---|---|---|---|"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # Aufruf: pruefe ADRESSE SOLL-CODE [SOLL-ENDADRESSE]
-          # Ohne Endadresse zählt der Statuscode der ersten Antwort (keine Weiterleitung folgen).
-          # Mit Endadresse wird den Weiterleitungen gefolgt (curl -L): Ende muss SOLL-CODE auf genau dieser Adresse sein.
-          pruefe() {
-            local url="$1" soll="$2" ziel="${3:-}" versuch ist erwartet ergebnis
-            erwartet="$soll"
-            if [ -n "$ziel" ]; then erwartet="$soll $ziel"; fi
-            for versuch in 1 2; do
-              if [ -z "$ziel" ]; then
-                ist=$(curl -sS -o /dev/null --max-time 15 -w '%{http_code}' "$url") || ist="000"
-              else
-                ist=$(curl -sS -L --max-redirs 5 -o /dev/null --max-time 15 -w '%{http_code} %{url_effective}' "$url") || ist="000 -"
-              fi
-              ergebnis="FEHLER"
-              if [ "$ist" = "$erwartet" ]; then ergebnis="ok"; break; fi
-              if [ "$versuch" = "1" ]; then sleep 20; fi
-            done
-            echo "| $(date -u +%Y-%m-%dT%H:%M:%SZ) | $url | $erwartet | $ist | $ergebnis |" >> "$GITHUB_STEP_SUMMARY"
-            echo "$ergebnis  $url  Soll $erwartet  Ist $ist"
-            if [ "$ergebnis" != "ok" ]; then fehler=$((fehler + 1)); fi
-          }
-
-          # Belege: privates Repo werknetz24-landing, Commit 427fe57875fb9615cfdf479db51676ab1edd563d.
-
-          # index.html (statische Startseite)
-          pruefe "https://werknetz24.de/" 200
-          # vercel.json:9 cleanUrls (308 -> /admin-zentrale), middleware.js:40 (307 -> /admin-login.html),
-          # cleanUrls (308 -> /admin-login), dort 200 (admin-login.html)
-          pruefe "https://werknetz24.de/admin-zentrale.html" 200 "https://werknetz24.de/admin-login"
-          # api/customers.js:218-220 (401 ohne Anmeldung)
-          pruefe "https://werknetz24.de/api/customers" 401
-          # api/stripe-webhook.js:38 (405 bei allem außer POST)
-          pruefe "https://werknetz24.de/api/stripe-webhook" 405
-          # api/inquiries.js:134-135 (401 bei GET ohne Anmeldung)
-          pruefe "https://werknetz24.de/api/inquiries" 401
-          # Netlify, kein Repo-Code: Live-Abruf 03.12.2026 21:43 UTC ergab 200
-          pruefe "https://sichtbar-lokal.de/" 200
-          pruefe "https://sichtbar-lokal.de/impressum" 200
-
-          if [ "$fehler" -gt 0 ]; then
-            echo "::error::$fehler Adresse(n) liefern nicht den Soll-Stand"
-            exit 1
-          fi
+        run: node scripts/waechter.mjs
