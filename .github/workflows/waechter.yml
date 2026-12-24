@@ -79,9 +79,12 @@ jobs:
           pruefe "https://werknetz24.de/api/stripe-webhook" 405
           # api/inquiries.js:134-135 (401 bei GET ohne Anmeldung)
           pruefe "https://werknetz24.de/api/inquiries" 401
-          # Netlify, kein Repo-Code: Live-Abruf 03.12.2026 21:43 UTC ergab 200
-          pruefe "https://sichtbar-lokal.de/" 200
-          pruefe "https://sichtbar-lokal.de/impressum" 200
+          # Fremdes Hosting, kein Repo-Code. Live-Abruf 24.12.2026: 308 auf www, dort 200 (Seite "Sichtbar Lokal").
+          # Soll ist daher die Endadresse auf www. Fällt die Weiterleitung weg oder ändert sich das Ziel, schlägt die Prüfung weiter fehl.
+          pruefe "https://sichtbar-lokal.de/" 200 "https://www.sichtbar-lokal.de/"
+          pruefe "https://sichtbar-lokal.de/impressum" 200 "https://www.sichtbar-lokal.de/impressum"
+          # Gleiches Muster, Live-Abruf 24.12.2026: 308 auf www, dort 200 (Seite "Werknetz Lokal").
+          pruefe "https://werknetz-lokal.de/" 200 "https://www.werknetz-lokal.de/"
 
           if [ "$fehler" -gt 0 ]; then
             echo "::error::$fehler Adresse(n) liefern nicht den Soll-Stand"
