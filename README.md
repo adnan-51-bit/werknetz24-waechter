@@ -15,10 +15,13 @@ Fundstellen: privates Repo `werknetz24-landing`, Commit `427fe57875fb9615cfdf479
 | `https://werknetz24.de/api/customers` | 401 | `api/customers.js:218-220` |
 | `https://werknetz24.de/api/stripe-webhook` | 405 | `api/stripe-webhook.js:38` |
 | `https://werknetz24.de/api/inquiries` | 401 | `api/inquiries.js:134-135` |
-| `https://sichtbar-lokal.de/` | 200 | Live-Abruf 03.12.2026 21:43 UTC: 200, `Server: Netlify` (fremdes Hosting, kein Repo-Code) |
-| `https://sichtbar-lokal.de/impressum` | 200 | wie oben |
+| `https://sichtbar-lokal.de/` | Ende 200 auf `https://www.sichtbar-lokal.de/` | Live-Abruf 24.12.2026: 308 auf `www`, dort 200, Seite „Sichtbar Lokal“ (fremdes Hosting, kein Repo-Code) |
+| `https://sichtbar-lokal.de/impressum` | Ende 200 auf `https://www.sichtbar-lokal.de/impressum` | wie oben |
+| `https://werknetz-lokal.de/` | Ende 200 auf `https://www.werknetz-lokal.de/` | Live-Abruf 24.12.2026: 308 auf `www`, dort 200, Seite „Werknetz Lokal“ |
 
-**Weiterleitungen:** Bei Adressen ohne Zielangabe zählt der Statuscode der ersten Antwort. Bei `admin-zentrale.html` folgt der Wächter den Weiterleitungen (`curl -L`) und prüft nur das Ende: Statuscode 200 auf genau `https://werknetz24.de/admin-login`. Beobachtete Kette (03.12.2026): 308 nach `/admin-zentrale`, 307 nach `/admin-login.html`, 308 nach `/admin-login`, 200.
+**Fehlalarm 24.12.2026:** `sichtbar-lokal.de` leitet seit einiger Zeit mit 308 auf `www.sichtbar-lokal.de` um. Das alte Soll „200 ohne Weiterleitung“ schlug deshalb bei jedem Lauf fehl. Jetzt zählt die Endadresse. Fällt die Weiterleitung weg oder zeigt sie woandershin, wird der Lauf weiterhin rot. **UNSICHER:** Die Seiten setzen als Canonical die Adresse ohne `www`, die selbst auf `www` umleitet. Welche Adresse die Hauptadresse sein soll, ist beim Betreiber der Seiten zu klären. Wird die Umleitung umgedreht, meldet der Wächter das als Abweichung.
+
+**Weiterleitungen:** Bei Adressen ohne Zielangabe zählt der Statuscode der ersten Antwort. Bei Adressen mit Zielangabe (`admin-zentrale.html`, `sichtbar-lokal.de`, `werknetz-lokal.de`) folgt der Wächter den Weiterleitungen (`curl -L`) und prüft nur das Ende: Statuscode 200 auf genau der Zieladresse. Beobachtete Kette (03.12.2026): 308 nach `/admin-zentrale`, 307 nach `/admin-login.html`, 308 nach `/admin-login`, 200.
 
 Eine 200 bei `api/customers` oder `api/inquiries` oder eine Zentrale ohne Weiterleitung zur Anmeldung gilt ebenfalls als Fehler.
 
